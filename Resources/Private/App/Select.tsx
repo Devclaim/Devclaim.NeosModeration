@@ -199,7 +199,9 @@ export function Select({
 					chosenWithKey.current = false;
 				}}
 			>
-				<span className="selectbox-label">{options[selectedIndex]?.label ?? ''}</span>
+				<span className="selectbox-label" data-placeholder={options[selectedIndex]?.value === '' || undefined}>
+					{options[selectedIndex]?.label ?? ''}
+				</span>
 				<Icon name="chevronDown" />
 			</button>
 			<ul ref={list} id={listId} className="selectbox-list" role="listbox" aria-labelledby={labelledBy}>

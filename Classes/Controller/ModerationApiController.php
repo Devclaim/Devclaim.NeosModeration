@@ -14,6 +14,8 @@ use Devclaim\NeosModeration\Domain\Model\ModerationAuditEntry;
 use Devclaim\NeosModeration\Domain\Model\ModerationCase;
 use Devclaim\NeosModeration\Domain\Model\ModerationStatus;
 use Devclaim\NeosModeration\Domain\Service\CorrectableTypeHandlerInterface;
+use Devclaim\NeosModeration\Domain\Service\DeletionHandlerInterface;
+use Devclaim\NeosModeration\Domain\Service\FormCorrectableTypeHandlerInterface;
 use Devclaim\NeosModeration\Domain\Service\ModerationTypeHandlerInterface;
 use Devclaim\NeosModeration\Domain\Service\PreviewableTypeHandlerInterface;
 use Devclaim\NeosModeration\Domain\ValueObject\ModerationCaseId;
@@ -33,6 +35,9 @@ use Neos\Neos\Domain\Service\UserService;
 #[Flow\Scope('singleton')]
 final class ModerationApiController extends ActionController
 {
+    #[Flow\InjectConfiguration(path: 'modules.moderation.label', package: 'Neos.Neos')]
+    protected mixed $moduleLabel = null;
+
     protected $supportedMediaTypes = ['application/json'];
 
     /** the most a request body may have */
@@ -50,13 +55,15 @@ final class ModerationApiController extends ActionController
 
     /**
      * GET session: the CSRF token of the session, for pages outside of the app that decide cases (e.g. a bar in the
-     * Neos UI); and whether the user may moderate anything at all
+     * Neos UI); whether the user may moderate anything at all; the name of the inbox (the label of the module
+     * "moderation", e.g. for the button in the top bar of the Neos UI)
      */
     public function sessionAction(): string
     {
         return $this->respond(fn(): array => [
             'csrfToken' => $this->securityContext->getCsrfProtectionToken(),
             'moderates' => $this->moderationCaseService->getAccessibleTypes() !== [],
+            'label' => is_string($this->moduleLabel) && $this->moduleLabel !== '' ? $this->moduleLabel : 'Moderation',
         ]);
     }
 
@@ -88,6 +95,8 @@ final class ModerationApiController extends ActionController
                     static fn(ModerationTypeHandlerInterface $handler): array => [
                         'key' => $handler->getTypeKey(),
                         'label' => $handler->getLabel(),
+                        // deleting an approved case removes what the approval created
+                        'deletesApproved' => $handler instanceof DeletionHandlerInterface,
                     ],
                     $types,
                 )),
@@ -271,6 +280,10 @@ final class ModerationApiController extends ActionController
             ),
             'privateMetadata' => $this->moderationCaseService->canViewPrivateMetadata($case)
                 ? $case->getPrivateMetadata()
+                : null,
+            // a pending case edited with the form of its type ("Bearbeiten", README "Editing with a form")
+            'correctionForm' => $pending && $handler instanceof FormCorrectableTypeHandlerInterface
+                ? $handler->getCorrectionFormUri($case)
                 : null,
             'correctable' => $pending && $handler instanceof CorrectableTypeHandlerInterface
                 ? array_map(static fn($field): array => (array)$field, $handler->getCorrectableFields($case))

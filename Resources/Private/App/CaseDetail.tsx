@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type Api, ApiError, type CaseDetail as Detail } from './api';
+import { ActionForm } from './ActionForm';
 import { Fields } from './Fields';
 import { Facts } from './Facts';
 import { Preview } from './Preview';
@@ -44,6 +45,8 @@ export function CaseDetail({
 	const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 	const [saving, setSaving] = useState(false);
 	const [decision, setDecision] = useState<'approve' | 'reject' | null>(null);
+	// a pending case edited with the form of its type, in place of the case
+	const [editing, setEditing] = useState(false);
 	// corrections one after the other: each sends all corrections, so the last one wins
 	const queue = useRef(Promise.resolve());
 	const current = useRef<Detail | null>(null);
@@ -55,6 +58,7 @@ export function CaseDetail({
 		setLoadError(null);
 		setView(initialView);
 		setFieldErrors({});
+		setEditing(false);
 		api
 			.case(caseId)
 			.then((loaded) => !cancelled && setDetail(loaded))
@@ -111,6 +115,27 @@ export function CaseDetail({
 	}
 
 	const pending = detail.status === 'pending';
+	if (editing && pending && detail.correctionForm) {
+		return (
+			<ActionForm
+				api={api}
+				action={{ key: `edit-${detail.id}`, label: 'Bearbeiten', uri: detail.correctionForm }}
+				backLabel="Zum Fall"
+				onBack={() => setEditing(false)}
+				onSubmitted={async (_item, message) => {
+					setEditing(false);
+					if (message) onToast(message);
+					try {
+						const updated = await api.case(detail.id);
+						setDetail(updated);
+						onChange(updated);
+					} catch {
+						onToast('Die Änderungen sind gespeichert; der Fall ließ sich nicht neu laden.');
+					}
+				}}
+			/>
+		);
+	}
 	const submittedView = view === 'submitted';
 	const canCorrect = pending && detail.correctable.length > 0;
 	const values = submittedView ? detail.payload : detail.effective;
@@ -338,6 +363,11 @@ export function CaseDetail({
 
 			{pending && (
 				<div className="decision-bar">
+					{detail.correctionForm && (
+						<button type="button" className="button decision-edit" onClick={() => setEditing(true)}>
+							<Icon name="edit" /> Bearbeiten
+						</button>
+					)}
 					<button type="button" className="button button-danger" onClick={() => setDecision('reject')}>
 						<Icon name="close" /> Ablehnen
 					</button>

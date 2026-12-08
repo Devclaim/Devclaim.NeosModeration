@@ -15,6 +15,8 @@ use Devclaim\NeosModeration\Domain\Repository\ModerationCaseStoreInterface;
 use Devclaim\NeosModeration\Domain\Service\ActorProviderInterface;
 use Devclaim\NeosModeration\Domain\Service\ClockInterface;
 use Devclaim\NeosModeration\Domain\Service\CorrectableTypeHandlerInterface;
+use Devclaim\NeosModeration\Domain\Service\DeletionHandlerInterface;
+use Devclaim\NeosModeration\Domain\Service\FormCorrectableTypeHandlerInterface;
 use Devclaim\NeosModeration\Domain\Service\ModerationAuthorizationInterface;
 use Devclaim\NeosModeration\Domain\Service\ModerationTypeHandlerInterface;
 use Devclaim\NeosModeration\Domain\Service\ModerationTypeRegistry;
@@ -98,6 +100,35 @@ final class ModerationCaseService
             }
             $case->correct(
                 $handler->validateCorrections($case, $corrections),
+                $this->actorProvider->requireActorIdentifier(),
+                $this->clock->now(),
+            );
+            $this->caseStore->update($case);
+            return $case;
+        });
+    }
+
+    /**
+     * Replaces the corrections of a pending case with what the form of its type says ({@see
+     * FormCorrectableTypeHandlerInterface}): the whole form, checked by the type; the submitted payload stays unchanged
+     *
+     * @param array<string, mixed> $values
+     * @throws InvalidModerationData
+     */
+    public function correctWithForm(ModerationCaseId $id, array $values): ModerationCase
+    {
+        return $this->caseStore->transactional(function () use ($id, $values): ModerationCase {
+            $case = $this->caseStore->findForUpdate($id) ?? throw ModerationCaseNotFound::withId($id);
+            $handler = $this->typeRegistry->get($case->getTypeKey());
+            $this->authorization->assertCanAccessType($handler);
+            if ($case->getStatus() !== ModerationStatus::Pending) {
+                throw CaseAlreadyDecided::withStatus($case->getStatus());
+            }
+            if (!$handler instanceof FormCorrectableTypeHandlerInterface) {
+                throw new InvalidModerationData(['__general' => 'notCorrectable']);
+            }
+            $case->correct(
+                $handler->validateFormCorrections($case, $values),
                 $this->actorProvider->requireActorIdentifier(),
                 $this->clock->now(),
             );
@@ -198,14 +229,29 @@ final class ModerationCaseService
     /**
      * Deletes a case completely: the submission, the private metadata and the audit trail. A pending case is undone
      * first like a rejection (the type's {@see RejectionHandlerInterface}, outside of a transaction), so nothing it
-     * prepared stays behind; a decided case leaves what its decision created (e.g. the published content of an
-     * approval). Deleting a case that is gone already does nothing, so a repeated delete is no error.
+     * prepared stays behind; an approved case takes what its approval created along if the type says so
+     * ({@see DeletionHandlerInterface}), else that stays (e.g. the published content). Deleting a case that is gone
+     * already does nothing, so a repeated delete is no error.
      */
     public function delete(ModerationCaseId $id): void
     {
-        $checked = $this->caseStore->transactional(function () use ($id): ?ModerationCase {
+        $this->deleteCase($id, true);
+    }
+
+    /**
+     * Deletes a case as {@see delete()} does, for whoever is logged in (or nobody, on the command line): for a type
+     * whose content was removed where it is edited, so that its case goes too. Not for moderators' requests.
+     */
+    public function deleteForRemovedContent(ModerationCaseId $id): void
+    {
+        $this->deleteCase($id, false);
+    }
+
+    private function deleteCase(ModerationCaseId $id, bool $authorize): void
+    {
+        $checked = $this->caseStore->transactional(function () use ($id, $authorize): ?ModerationCase {
             $case = $this->caseStore->findForUpdate($id);
-            if ($case !== null) {
+            if ($case !== null && $authorize) {
                 $this->authorization->assertCanAccessType($this->typeRegistry->get($case->getTypeKey()));
             }
             return $case;
@@ -217,6 +263,9 @@ final class ModerationCaseService
         $handler = $this->typeRegistry->get($checked->getTypeKey());
         if ($checked->getStatus() === ModerationStatus::Pending && $handler instanceof RejectionHandlerInterface) {
             $handler->reject($checked, null);
+        }
+        if ($checked->getStatus() === ModerationStatus::Approved && $handler instanceof DeletionHandlerInterface) {
+            $handler->deleteApproved($checked);
         }
 
         $this->caseStore->transactional(function () use ($id, $checked): void {

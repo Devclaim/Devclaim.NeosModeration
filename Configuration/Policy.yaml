@@ -8,12 +8,19 @@ privilegeTargets:
     'Devclaim.NeosModeration:Backend.Module':
       label: 'Open the Moderation backend module'
       matcher: 'moderation'
+    # its entry "Eingang" (the inbox): moderators only; who opens screens only gets their entries
+    'Devclaim.NeosModeration:Backend.Module.Inbox':
+      label: 'Open the inbox of the Moderation backend module'
+      matcher: 'moderation/inbox'
 
 roles:
   'Neos.Neos:Administrator':
     privileges:
       -
         privilegeTarget: 'Devclaim.NeosModeration:Backend.Module'
+        permission: GRANT
+      -
+        privilegeTarget: 'Devclaim.NeosModeration:Backend.Module.Inbox'
         permission: GRANT
       -
         privilegeTarget: 'Devclaim.NeosModeration:Backend.Actions'
@@ -34,4 +41,7 @@ roles:
         permission: GRANT
       -
         privilegeTarget: 'Devclaim.NeosModeration:Backend.Actions'
+        permission: GRANT
+      -
+        privilegeTarget: 'Devclaim.NeosModeration:Backend.Module.Inbox'
         permission: GRANT

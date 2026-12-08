@@ -1,6 +1,7 @@
 /**
- * "Moderation" in the top bar of the Neos UI (Configuration/Settings.yaml Neos.Neos.Ui.resources): a link to the
- * moderation app with the number of open cases, for users who may moderate (GET /neos/moderation/api/session). Plain
+ * The inbox in the top bar of the Neos UI (Configuration/Settings.yaml Neos.Neos.Ui.resources): a link to the
+ * moderation app with the number of open cases, for users who may moderate, named like the module "moderation" in the
+ * menu (GET /neos/moderation/api/session). Plain
  * JavaScript against the plugin API of the Neos UI, its React included: a link needs no build of its own.
  */
 (() => {
@@ -18,14 +19,18 @@
 			.catch(() => null);
 
 	function ModerationButton() {
-		const [state, setState] = React.useState({ moderates: false, pending: 0 });
+		const [state, setState] = React.useState({ moderates: false, pending: 0, label: 'Moderation' });
 		React.useEffect(() => {
 			let active = true;
 			const load = async () => {
 				const session = await json('session');
 				const list = session?.moderates ? await json('cases?status=pending') : null;
 				if (active) {
-					setState({ moderates: Boolean(session?.moderates), pending: list?.counts?.pending ?? 0 });
+					setState({
+						moderates: Boolean(session?.moderates),
+						pending: list?.counts?.pending ?? 0,
+						label: session?.label || 'Moderation'
+					});
 				}
 			};
 			void load();
@@ -43,13 +48,13 @@
 			{ id: 'neos-moderation-toggle' },
 			h(
 				'a',
-				{ href: '/neos/moderation', title: 'Moderation' },
+				{ href: '/neos/moderation/inbox', title: state.label },
 				h(
 					'svg',
 					{ width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, 'aria-hidden': 'true' },
-					h('path', { d: 'M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4' })
+					h('path', { d: 'M4 13h4l1 3h6l1-3h4M4 13l2-8h12l2 8v6H4z' })
 				),
-				'Moderation',
+				state.label,
 				state.pending > 0 ? h('span', { className: 'neos-moderation-count', 'aria-label': `${state.pending} offen` }, state.pending) : null
 			)
 		);

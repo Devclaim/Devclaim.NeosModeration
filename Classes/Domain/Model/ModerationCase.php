@@ -122,22 +122,18 @@ class ModerationCase
     }
 
     /**
-     * Replaces the corrections: the moderator's values of payload fields, validated by the type handler. Values equal
-     * to the submitted ones are no correction. Only pending cases can be corrected; the payload never changes.
+     * Replaces the corrections: the moderator's values of payload fields, validated by the type handler; also of a
+     * field the submission left out (e.g. an image added with the form of the type), null for one emptied. Values
+     * equal to the submitted ones are no correction. Only pending cases can be corrected; the payload never changes.
      *
      * @param array<string, mixed> $corrections
      */
     public function correct(array $corrections, string $moderatorIdentifier, DateTimeImmutable $correctedAt): void
     {
         $this->assertPending();
-        foreach (array_keys($corrections) as $field) {
-            if (!array_key_exists($field, $this->payload)) {
-                throw new InvalidArgumentException(sprintf('The payload has no field "%s" to correct.', $field));
-            }
-        }
         $corrections = array_filter(
             $corrections,
-            fn(mixed $value, string $field): bool => $this->payload[$field] !== $value,
+            fn(mixed $value, string $field): bool => ($this->payload[$field] ?? null) !== $value,
             ARRAY_FILTER_USE_BOTH,
         );
         $previous = $this->corrections ?? [];

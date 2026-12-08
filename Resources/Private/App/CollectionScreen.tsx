@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActionForm } from './ActionForm';
 import { type Api, ApiError, type Collection, type CollectionItem, type Screen } from './api';
 import { apiErrorMessage } from './format';
 import { Icon } from './Icon';
@@ -12,19 +13,25 @@ import { Select } from './Select';
  * A screen of another package (README "Screens"): its items with the filters it describes, and the selected item.
  * An item that came from a moderation case is shown as that case, like in the inbox (preview, submission and current
  * state, history, decision), with the details of the item; others with their preview, details and links, in the same
- * layout. Filters, list and item side by side on wide screens, one after the other on phones.
+ * layout. Filters, list and item side by side on wide screens, one after the other on phones. The actions of the screen
+ * (e.g. a form to propose something) are buttons below its title, as wide as the list; one opens in place of the item (ActionForm).
  */
 export function CollectionScreen({
 	api,
 	screen,
 	itemId,
+	actionKey,
 	onSelect,
+	onAction,
 	onToast
 }: {
 	api: Api;
 	screen: Screen;
 	itemId: string | null;
+	/** the open action (?action=…), in place of an item */
+	actionKey: string | null;
 	onSelect: (id: string | null) => void;
+	onAction: (key: string | null) => void;
 	onToast: (message: string) => void;
 }) {
 	const [collection, setCollection] = useState<Collection | null>(null);
@@ -33,8 +40,8 @@ export function CollectionScreen({
 	const [selected, setSelected] = useState<Record<string, string>>({});
 	const [loading, setLoading] = useState(false);
 
-	const load = useCallback(() => {
-		setLoading(true);
+	const load = useCallback((quiet = false) => {
+		if (!quiet) setLoading(true);
 		api
 			.collection(screen.uri)
 			.then((loaded) => {
@@ -51,28 +58,52 @@ export function CollectionScreen({
 			.finally(() => setLoading(false));
 	}, [api, screen.uri]);
 
-	useEffect(load, [load]);
+	useEffect(() => load(), [load]);
+	// fresh when the app comes back into view, and every half minute while it is in view
+	useEffect(() => {
+		const visible = () => document.visibilityState === 'visible' && load(true);
+		const timer = setInterval(visible, 30_000);
+		document.addEventListener('visibilitychange', visible);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', visible);
+		};
+	}, [load]);
 
-	const items = useMemo(() => {
-		const text = query.trim().toLowerCase();
-		return (collection?.items ?? []).filter(
-			(item) =>
-				(text === '' || `${item.title} ${item.searchText}`.toLowerCase().includes(text)) &&
+	/** does the item pass the search and the chosen filters (all but `except`, whose options are being counted)? */
+	const matches = useCallback(
+		(entry: CollectionItem, except: string | null = null) => {
+			const text = query.trim().toLowerCase();
+			return (
+				(text === '' || `${entry.title} ${entry.searchText}`.toLowerCase().includes(text)) &&
 				Object.entries(selected).every(([name, value]) => {
-					if (value === '') return true;
-					const itemValue = item.filterValues[name];
+					if (value === '' || name === except) return true;
+					const itemValue = entry.filterValues[name];
 					return Array.isArray(itemValue) ? itemValue.includes(value) : itemValue === value;
 				})
-		);
-	}, [collection, query, selected]);
+			);
+		},
+		[query, selected]
+	);
+	const items = useMemo(() => (collection?.items ?? []).filter((entry) => matches(entry)), [collection, matches]);
 
-	const count = (name: string, value: string) =>
-		(collection?.items ?? []).filter((item) => {
-			const itemValue = item.filterValues[name];
+	// what each option would show: the search and the other filters as chosen, this one set to the option
+	const count = (name: string, value: string | null) =>
+		(collection?.items ?? []).filter((entry) => {
+			if (!matches(entry, name)) return false;
+			if (value === null) return true;
+			const itemValue = entry.filterValues[name];
 			return Array.isArray(itemValue) ? itemValue.includes(value) : itemValue === value;
 		}).length;
 	const item = collection?.items.find((candidate) => candidate.id === itemId) ?? null;
 	const select = (name: string, value: string) => setSelected((previous) => ({ ...previous, [name]: value }));
+	const action = screen.actions.find((candidate) => candidate.key === actionKey) ?? null;
+	// sent: the list again, with what the form created selected (if the page names it)
+	const submitted = (created: string | null, message: string | null) => {
+		onToast(message ?? 'Gesendet.');
+		load();
+		onSelect(created);
+	};
 
 	return (
 		<>
@@ -87,7 +118,7 @@ export function CollectionScreen({
 						<div key={filter.name} className="filter-group" role="group" aria-label={filter.label}>
 							<button type="button" className="filter" aria-pressed={(selected[filter.name] ?? '') === ''} onClick={() => select(filter.name, '')}>
 								<span>Alle</span>
-								<span className="filter-count">{collection.items.length}</span>
+								<span className="filter-count">{count(filter.name, null)}</span>
 							</button>
 							{filter.options.map((option) => (
 								<button
@@ -119,13 +150,30 @@ export function CollectionScreen({
 			</nav>
 
 			<section className="list" aria-label={screen.label} aria-busy={collection === null}>
-				<div className="list-header">
+				<div className="list-header" data-actions={screen.actions.length > 0 || undefined}>
 					<h1>
 						{screen.label} <span className="muted">{collection ? `· ${items.length}` : ''}</span>
 					</h1>
-					<button type="button" className="icon-button" onClick={load} aria-label="Neu laden" title="Neu laden" data-loading={loading || undefined}>
+					<button type="button" className="icon-button" onClick={() => load()} aria-label="Neu laden" title="Neu laden" data-loading={loading || undefined}>
 						<Icon name="refresh" />
 					</button>
+					{/* the actions of the screen: a row of their own below the title, as wide as the list */}
+					{screen.actions.length > 0 && (
+						<div className="screen-actions">
+							{screen.actions.map((candidate) => (
+								<button
+									key={candidate.key}
+									type="button"
+									className="action-button"
+									aria-pressed={candidate.key === actionKey}
+									onClick={() => onAction(candidate.key)}
+								>
+									<Icon name="plus" />
+									<span>{candidate.label}</span>
+								</button>
+							))}
+						</div>
+					)}
 					<LoadingBar active={loading} edge="bottom" />
 				</div>
 				{error && <p className="list-message" role="alert">{error}</p>}
@@ -159,13 +207,15 @@ export function CollectionScreen({
 			</section>
 
 			<main className="main">
-				{item?.caseId ? (
+				{action ? (
+					<ActionForm key={action.key} api={api} action={action} onBack={() => onAction(null)} onSubmitted={submitted} />
+				) : item?.caseId ? (
 					<CaseDetail
 						key={item.caseId}
 						api={api}
 						caseId={item.caseId}
 						onBack={() => onSelect(null)}
-						onChange={load}
+						onChange={() => load()}
 						onToast={onToast}
 						extraDetails={{ title: 'Details', details: item.details }}
 					/>

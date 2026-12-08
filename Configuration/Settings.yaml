@@ -2,7 +2,8 @@ Devclaim:
   NeosModeration:
     types: {}
     # More screens of the moderation app, next to the inbox, provided by other packages (README "Screens"):
-    # key: {label, uri (a JSON API of the collection contract), privilegeTarget}
+    # key: {label, uri (a JSON API of the collection contract), privilegeTarget, actions (optional: forms of the
+    # package, opened in the app; key: {label, uri (a page of the same host), privilegeTarget})}
     screens: {}
 
 Neos:
@@ -43,6 +44,24 @@ Neos:
           styleSheets:
             # the app edge to edge below the top bar (the app itself: its shadow root, Resources/Private/App)
             'Devclaim.NeosModeration:Module': 'resource://Devclaim.NeosModeration/Public/Module/Module.css'
+        # the tabs of the app as entries of the menu (README "Screens"): the same app, on the tab of moderationTab
+        # ("inbox" or the key of a screen); a project adds its screens likewise
+        submodules:
+          inbox:
+            # first among the tabs; positions of other tabs must not name it (left out of the menu for who may not open it)
+            position: 'start'
+            label: 'Eingang'
+            description: 'Eingesendetes annehmen oder ablehnen'
+            icon: 'fas fa-inbox'
+            controller: 'Devclaim\NeosModeration\Controller\ModerationController'
+            moderationTab: 'inbox'
+            # only who moderates (Policy.yaml)
+            privilegeTarget: 'Devclaim.NeosModeration:Backend.Module.Inbox'
+            mainStylesheet: 'Lite'
+            viewport: 'width=device-width, initial-scale=1, viewport-fit=cover'
+            additionalResources:
+              styleSheets:
+                'Devclaim.NeosModeration:Module': 'resource://Devclaim.NeosModeration/Public/Module/Module.css'
     Ui:
       # "Moderation" in the top bar of the content module, with the number of open cases (Public/NeosUi/Toolbar.js)
       resources:
